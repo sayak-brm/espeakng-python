@@ -1,0 +1,3 @@
+include CHANGELOG.md
+include test_espeakng.py
+include test_loader_integration.py
