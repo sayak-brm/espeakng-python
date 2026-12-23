@@ -205,3 +205,44 @@ def test_native_initialization_failure_raises_instead_of_exiting(monkeypatch):
 
     with pytest.raises(NativeSpeechError, match="Unable to initialize"):
         synthesize("Hello", "en", 175, 50, 100, 0, io.BytesIO())
+
+
+def test_loader_worker_ignores_modules_in_working_directory(tmp_path, monkeypatch):
+    marker = tmp_path / "shadow-ran"
+    for name in ("json", "importlib", "espeakng"):
+        (tmp_path / (name + ".py")).write_text(
+            "open({!r}, 'w').close()\n".format(str(marker))
+        )
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.delenv("PYTHONPATH", raising=False)
+    speaker = espeakng.Speaker(backend="loader")
+
+    speaker.say("Safe", export_path="safe.wav")
+    speaker.wait()
+
+    assert not marker.exists()
+    _assert_valid_wav(tmp_path / "safe.wav")
+
+
+def test_loader_logs_failure_of_replaced_utterance(tmp_path, caplog):
+    speaker = espeakng.Speaker(backend="loader", voice="no-such-voice")
+
+    speaker.say("Broken", export_path=tmp_path / "broken.wav")
+    speaker.prevproc.wait()
+    speaker.voice = "en"
+    speaker.say("Replacement", export_path=tmp_path / "ok.wav")
+    speaker.wait()
+
+    assert "Setting voice" in caplog.text
+    _assert_valid_wav(tmp_path / "ok.wav")
+
+
+def test_loader_quiet_keeps_earlier_failure_for_wait(tmp_path):
+    speaker = espeakng.Speaker(backend="loader", voice="no-such-voice")
+
+    speaker.say("Broken", export_path=tmp_path / "broken.wav")
+    speaker.prevproc.wait()
+    speaker.quiet()
+
+    with pytest.raises(espeakng.SpeechError, match="Setting voice"):
+        speaker.wait()

@@ -98,12 +98,30 @@ class LoaderUtterance:
             SpeechError: The worker failed, and that failure was not yet reported.
         """
         self.__collect()
-        pending_error, self.__pending_error = self.__pending_error, None
+        pending_error = self.take_error()
         if pending_error is not None:
             raise pending_error
 
+    def take_error(self) -> Optional[SpeechError]:
+        """Hand over a collected failure that has not been reported yet.
+
+        Args:
+            None.
+
+        Returns:
+            The failure, or None. It is not returned or raised again.
+
+        Raises:
+            Nothing.
+        """
+        pending_error, self.__pending_error = self.__pending_error, None
+        return pending_error
+
     def stop(self) -> None:
         """Stop the worker and reap it; an intentional stop is not a failure.
+
+        A worker that had already exited keeps its failure for wait() or
+        take_error().
 
         Args:
             None.
@@ -118,8 +136,9 @@ class LoaderUtterance:
             return
         # Recorded before terminating: on Windows a terminated process exits
         # with code 1, which is indistinguishable from a worker error.
-        self.__stopped = True
-        self.__terminate_promptly()
+        if self.__process.poll() is None:
+            self.__stopped = True
+            self.__terminate_promptly()
         self.__collect()
 
     def __terminate_promptly(self) -> None:
