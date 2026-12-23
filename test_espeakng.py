@@ -237,6 +237,7 @@ def test_wait4prev_propagates_loader_error_before_starting_next_utterance():
 def failed_worker_process(message):
     process = mock.Mock()
     process.returncode = 1
+    process.poll.return_value = None  # still running until stopped
     process.communicate.return_value = (
         None, json.dumps({"message": message}).encode("utf-8"),
     )
@@ -290,6 +291,18 @@ def test_stopping_loader_utterance_is_not_an_error():
 
     process.terminate.assert_called_once_with()
     process.communicate.assert_called_once_with()
+
+
+def test_stopping_exited_worker_keeps_its_failure():
+    process = failed_worker_process("Setting voice failed")
+    process.poll.return_value = 1
+    utterance = espeakng.LoaderUtterance(process)
+
+    utterance.stop()
+
+    process.terminate.assert_not_called()
+    with pytest.raises(espeakng.SpeechError, match="Setting voice"):
+        utterance.wait()
 
 
 def test_stop_kills_worker_that_ignores_terminate():

@@ -14,6 +14,7 @@
 # along with this program.  If not, see <http://www.gnu.org/licenses/>.
 import importlib.util
 import json
+import logging
 import os
 import platform
 import subprocess
@@ -24,6 +25,8 @@ from espeakng.AudioPlayer import AudioPlayer
 from espeakng.LoaderRequestField import LoaderRequestField
 from espeakng.LoaderUtterance import LoaderUtterance
 from espeakng.LoaderWorker import LoaderWorker
+
+_LOGGER = logging.getLogger(__name__)
 
 
 class SpeechParameterError(SpeechError):
@@ -51,11 +54,22 @@ class Speaker:
     LOADER_PACKAGE_ROOT = os.path.dirname(
         os.path.dirname(os.path.abspath(__file__))
     )
-    LOADER_BOOTSTRAP = (
-        "import sys; sys.path.insert(0, sys.argv[1]); "
-        "from espeakng.LoaderWorker import LoaderWorker; "
-        "raise SystemExit(LoaderWorker.for_standard_streams().run())"
-    )
+    # "python -c" puts the caller's working directory ('') first on sys.path, so
+    # it is dropped before anything that could be shadowed is imported. The
+    # package is loaded from its own root without putting that root ahead of the
+    # standard library.
+    LOADER_BOOTSTRAP = "\n".join((
+        "import sys",
+        "if sys.path[0] == '': del sys.path[0]",
+        "from importlib.machinery import PathFinder",
+        "from importlib.util import module_from_spec",
+        "spec = PathFinder.find_spec('espeakng', [sys.argv[1]])",
+        "sys.modules['espeakng'] = package = module_from_spec(spec)",
+        "spec.loader.exec_module(package)",
+        "sys.path.append(sys.argv[1])",
+        "from espeakng.LoaderWorker import LoaderWorker",
+        "raise SystemExit(LoaderWorker.for_standard_streams().run())",
+    ))
 
     def __init__(self, voice="en", *, backend="auto", **kwargs):
         self.prevproc = None
@@ -161,6 +175,7 @@ class Speaker:
                 self.wait()
             else:
                 self.quiet()
+                self._log_previous_failure()
         if backend == "loader":
             self._loader_utterance = self._start_loader(phrase, export_path, kwargs)
             self.prevproc = self._loader_utterance.process
@@ -212,6 +227,18 @@ class Speaker:
         if utterance is not None and utterance.process is self.prevproc:
             return utterance
         return None
+
+    def _log_previous_failure(self):
+        """Log a failure of the utterance being replaced, which no wait() will see.
+
+        Logged rather than raised so that the new phrase is still spoken.
+        """
+        utterance = self._current_loader_utterance()
+        if utterance is None:
+            return
+        error = utterance.take_error()
+        if error is not None:
+            _LOGGER.warning("Previous utterance failed: %s", error)
 
     def is_talking(self):
         if self.prevproc and self.prevproc.poll() == None:
