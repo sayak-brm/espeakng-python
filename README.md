@@ -94,6 +94,16 @@ If both backends are installed but you specifically want the CLI backend:
 mySpeaker = espeakng.Speaker(backend="cli")
 ```
 
+`mySpeaker.selected_backend` tells you which backend the next spoken phrase will
+use.
+
+### Upgrading from 1.0.x
+
+The default backend changed from the `espeak-ng` program to `"auto"`. Nothing
+changes unless `espeakng-loader` is installed. See the
+[changelog](https://github.com/sayak-brm/espeakng-python/blob/master/CHANGELOG.md)
+for details.
+
 ### GitHub Releases
 
 You can download the latest release for this library [here](https://github.com/sayak-brm/espeakng-python/releases/latest).
@@ -165,7 +175,32 @@ By default, your text will just be spoken aloud, but if you want it to be writte
 
 ```python
 mySpeaker.say("Export this to a file", export_path="test.wav")
+mySpeaker.wait()
 ```
+
+`say()` returns before the file is complete, so call `wait()` before you read it.
+
+### Errors
+
+With the loader backend, `wait()` raises `espeakng.SpeechError` if the phrase
+failed, for example because the voice does not exist:
+
+```python
+mySpeaker.say("Hello", voice="no-such-voice")
+try:
+    mySpeaker.wait()
+except espeakng.SpeechError as error:
+    print(error)
+```
+
+- `say(..., wait4prev=True)` also waits for the previous phrase. If that phrase
+  failed, its error is raised and the new phrase is not spoken; call `say()`
+  again to speak it.
+- If you replace a failed phrase without waiting, the failure is logged as a
+  warning on the `espeakng` logger and the new phrase is spoken.
+
+The CLI backend does not raise these errors; `espeak-ng` prints them to the
+terminal.
 
 ## Special thanks
 
